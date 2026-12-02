@@ -3,7 +3,13 @@ use crate::{
     db::{self, Result},
     sync,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
+
+pub(crate) fn memory_newest_edit_wins(db: &rusqlite::Connection) -> Result<bool> {
+    Ok(db::get(db, "memoryNewestEditWins")?
+        .as_bool()
+        .unwrap_or(true))
+}
 
 #[tauri::command]
 pub async fn settings_command(
@@ -16,6 +22,14 @@ pub async fn settings_command(
     let service = db::get(&db, "config")?["apiUrl"].clone();
     if context["user"] != owner || context["service"] != service {
         return Err("Account or service changed. Reopen Settings.".into());
+    }
+    if action == "memory-newest-edit-wins" {
+        let enabled = input
+            .as_ref()
+            .and_then(|value| value["enabled"].as_bool())
+            .ok_or("Choose whether to prefer newer memory edits.")?;
+        db::set(&db, "memoryNewestEditWins", &json!(enabled))?;
+        return Ok(Value::Null);
     }
     if matches!(
         action.as_str(),
@@ -44,6 +58,37 @@ pub async fn settings_command(
         })
         .await
         .map_err(|e| e.to_string())?;
+    }
+    if matches!(
+        action.as_str(),
+        "cloud-session-preferences" | "set-cloud-session-preferences"
+    ) {
+        let result = crate::private_cloud::preferences(
+            &action,
+            owner.as_str().ok_or("Sign in first")?,
+            service.as_str().ok_or("Choose a service")?,
+            input.as_ref(),
+        )
+        .await;
+        let current = db::open()?;
+        if db::get(&current, "user")? != owner || db::get(&current, "config")?["apiUrl"] != service
+        {
+            return Err("Account or service changed. Reopen Settings.".into());
+        }
+        return result;
+    }
+    if matches!(
+        action.as_str(),
+        "private-cloud-settings" | "set-private-mcp-access" | "save-all-private-cloud"
+    ) {
+        drop(db);
+        return crate::private_cloud::bulk_command(
+            &action,
+            owner.as_str().ok_or("Sign in first")?,
+            service.as_str().ok_or("Choose a service")?,
+            input.as_ref(),
+        )
+        .await;
     }
     let path = match action.as_str() {
         "capabilities" => "/v2/projects/capabilities",

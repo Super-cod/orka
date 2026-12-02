@@ -1,8 +1,8 @@
+use crate::db::Result;
 use std::{
     fs::{self, Metadata},
     path::Path,
 };
-use crate::db::Result;
 
 pub fn meta_dev(meta: &Metadata) -> u64 {
     #[cfg(unix)]
@@ -74,20 +74,6 @@ pub fn set_permissions_owner_rwx(path: &Path) -> Result<()> {
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-    }
-    Ok(())
-}
-
-#[allow(dead_code)]
-pub fn set_permissions_owner_rw(path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     }
     #[cfg(not(unix))]
     {

@@ -265,6 +265,7 @@ fn legacy_approvals_are_not_reported_live_until_their_secret_identifies_a_real_h
     plugin_connection::identify_session(&id, &secret, &peer).unwrap();
     let live = plugin_connection::plugin_connection_status().unwrap();
     assert_eq!(live["connections"][0]["sessionCount"], 1);
+    crate::plugin_mcp::check_output("get_connection_status", &live).unwrap();
     assert_eq!(live["connections"][0]["scopes"], json!(["orka.read"]));
     assert_eq!(plugin_connection::generation().unwrap(), binding.generation);
     let mut state: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -385,7 +386,6 @@ fn verified_first_connector_request_is_offered_once_and_retries_notify_once() {
     assert!(attention(true).is_null());
     plugin_connection::close_session(&replacement, secret).unwrap();
 
-    // Leave an older helper running that started while its Keychain session was unavailable.
     crate::env::test_support::install_memory_keychain();
     let (_, state) = init(Some(AssistantApp::Codex));
     assert_eq!(state["state"], "signed_out");
@@ -544,6 +544,19 @@ async fn connector_pi_shares_require_consent_for_the_frozen_preview_from_either_
     .await
     .unwrap();
 
+    let status =
+        crate::plugin_mcp::call_session(&session, &secret, "get_connection_status", &json!({}))
+            .await
+            .unwrap();
+    assert_eq!(
+        status["content"][0]["text"],
+        status["structuredContent"].to_string()
+    );
+    let status = &status["structuredContent"];
+    assert_eq!(status["state"], "approved");
+    assert_eq!(status["connection"]["state"], "approved");
+    assert!(status.get("connections").is_none());
+
     let pi = Uuid::new_v4().to_string();
     let directory = crate::pi_sessions::directory().unwrap();
     fs::create_dir_all(&directory).unwrap();
@@ -606,7 +619,6 @@ async fn connector_pi_shares_require_consent_for_the_frozen_preview_from_either_
         crate::history::resource_records(&change["resource"]).unwrap()[2]["id"],
         "b"
     );
-    // Delivery of an existing queue entry retains its authorization after preview cleanup.
     f.db.execute("DELETE FROM meta WHERE key GLOB 'share-preview:*'", [])
         .unwrap();
     let queued = json!({"id":change["id"],"project":project,"path":crate::selective_sharing::QUEUE_PATH,"value":change});

@@ -34,6 +34,7 @@ fn plugin_skill_install_preserves_complete_packages_agent_targets_and_existing_f
     request["snapshotHash"] = json!(indexer::manifest_hash(&r["files"]));
     let result = operations::install(&f.db, &f.project, &r, &request).unwrap();
     assert_eq!(result["status"], "installed");
+    crate::plugin_mcp::check_output("install_skill", &result).unwrap();
     use std::os::unix::fs::PermissionsExt;
     for folder in [".agents/skills/example", ".claude/skills/example"] {
         let path = f.root.join(folder);
@@ -125,6 +126,7 @@ fn plugin_local_catalog_and_status_bind_account_service_project_and_do_not_publi
     fs::create_dir_all(&local).unwrap();
     fs::write(local.join("SKILL.md"), "Local fixture").unwrap();
     let list = operations::skills(&f.db, &f.project, &request).unwrap();
+    crate::plugin_mcp::check_output("list_local_skills", &list).unwrap();
     for origin in ["shared", "global", "local"] {
         assert!(
             list["items"]
@@ -136,10 +138,9 @@ fn plugin_local_catalog_and_status_bind_account_service_project_and_do_not_publi
         );
     }
     assert!(f.outbox().is_empty());
-    assert_eq!(
-        operations::status(&f.db, &f.project, &request).unwrap()["health"],
-        "idle"
-    );
+    let status = operations::status(&f.db, &f.project, &request).unwrap();
+    assert_eq!(status["health"], "idle");
+    crate::plugin_mcp::check_output("get_sync_status", &status).unwrap();
     selective_sharing::context(&f.db, &request).unwrap();
     request["accountId"] = json!(uuid::Uuid::new_v4().to_string());
     assert!(selective_sharing::context(&f.db, &request).is_err());
@@ -193,6 +194,7 @@ fn plugin_retry_preserves_payloads_receipts_conflicts_and_unrelated_projects() {
     assert_eq!(status["queuedCount"], 3);
     assert_eq!(status["blockedCount"], 2);
     assert_eq!(status["health"], "error");
+    crate::plugin_mcp::check_output("get_sync_status", &status).unwrap();
 }
 
 #[test]
@@ -323,7 +325,7 @@ fn plugin_dispatch_validates_tool_contracts_and_reaches_bound_operations() {
         f.project["id"]
     );
     let definitions = crate::plugin_mcp::tools();
-    assert_eq!(definitions.as_array().unwrap().len(), 27);
+    assert_eq!(definitions.as_array().unwrap().len(), 28);
     assert_eq!(
         runtime
             .block_on(crate::plugin_mcp::call(
@@ -428,6 +430,14 @@ fn plugin_retry_and_repair_keep_legacy_governed_queue_bytes_and_ids_for_review()
             .unwrap();
         assert_eq!(result["status"], "needs_review");
         assert_eq!(result["after"]["blockedCount"], 2);
+        crate::plugin_mcp::check_output(tool, &result).unwrap();
+        let mut drifted = result.clone();
+        if tool == "retry_sync" {
+            drifted["repair"] = json!({"pendingChangesPreserved":true,"note":"n"});
+        } else {
+            drifted.as_object_mut().unwrap().remove("repair");
+        }
+        assert!(crate::plugin_mcp::check_output(tool, &drifted).is_err());
         assert_eq!(
             db::rows(
                 &f.db,
@@ -478,6 +488,7 @@ fn plugin_sync_health_uses_the_latest_scoped_attempt_after_recovery() {
         db::set(&f.db, "sync", &account).unwrap();
         db::set(&f.db, &key, &project).unwrap();
         let result = operations::status(&f.db, &f.project, &input).unwrap();
+        crate::plugin_mcp::check_output("get_sync_status", &result).unwrap();
         assert_eq!(result["health"], health);
         assert_eq!(result["lastAttemptScope"], scope);
         assert_eq!(result["accountSync"], account);
@@ -729,7 +740,6 @@ fn installation_recovery_keeps_removed_journals_and_files_while_repairing_active
     assert_eq!(fs::read(journals[0].2.join("SKILL.md")).unwrap(), desired);
     assert!(db::get(&f.db, &journals[1].0).unwrap().is_null());
     assert_eq!(fs::read(journals[1].2.join("SKILL.md")).unwrap(), original);
-    // Ordinary background recovery must apply the same current-source checks.
     fs::write(journals[1].2.join("SKILL.md"), desired).unwrap();
     db::set(&f.db, &journals[1].0, &journals[1].1).unwrap();
     packages::recover_installations(&f.db).unwrap();
@@ -819,6 +829,7 @@ fn proposed_removed_source_recovery_keeps_request_references_without_a_queued_sn
     assert!(preserved["sourceRemoval"]["queued"].is_null());
     let status = operations::status(&f.db, &f.project, &json!({})).unwrap();
     assert_eq!(status["health"], "needs_review");
+    crate::plugin_mcp::check_output("get_sync_status", &status).unwrap();
     assert_eq!(status["recoveries"][0]["requestId"], queued["id"]);
     assert_eq!(status["recoveries"][0]["draftId"], draft_id);
     assert_eq!(status["recoveries"][0]["sourceId"], removed["id"]);

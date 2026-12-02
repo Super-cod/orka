@@ -129,8 +129,9 @@ for (const noProject of [false, true]) {
         "Profile",
         "Devices",
         "Projects",
+        "Handoff links",
         "Sync & startup",
-        "Connectors",
+        "Connections & MCPs",
         "Updates",
         "General",
         "Members",
@@ -143,7 +144,6 @@ for (const noProject of [false, true]) {
         ).toBeVisible();
       }
       await expectRemovedFeatures(page);
-      // Cross both former polling intervals: local status (2s) and reporting (60s).
       await page.clock.runFor(65_000);
       const calls = await page.evaluate(
         () => (window as unknown as { invokeCalls: string[] }).invokeCalls,

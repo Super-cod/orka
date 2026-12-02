@@ -8,7 +8,6 @@ use std::{
 };
 use tauri::Emitter;
 
-// Installation.swift pins the same official Orka Cloud service for the offer.
 const ROLLOUT_ORIGIN: &str = "https://api.tryorka.ai";
 
 async fn rollout_token(owner: Option<String>) -> Option<String> {
@@ -41,8 +40,6 @@ fn start_update_command(
     let mut child = command.spawn().map_err(|error| error.to_string())?;
     if let Some(mut input) = child.stdin.take() {
         if let Some(token) = token {
-            // Closing the pipe completes the message. The token never enters process
-            // arguments, inherited environment, the webview, or updater state files.
             let _ = input.write_all(token.as_bytes());
         }
     }
@@ -94,14 +91,14 @@ pub(crate) fn launch_locks(directory: &Path) -> std::io::Result<Option<(File, Fi
         builder.mode(0o700);
     }
     builder.create(directory)?;
-    let _ = crate::compat::set_permissions_owner_rwx(directory);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))?;
+    }
     let lock = |name| {
         let mut options = OpenOptions::new();
-        options
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false);
+        options.read(true).write(true).create(true).truncate(false);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -125,7 +122,6 @@ pub fn initialize(args: &mut Vec<String>) -> Result<Option<LaunchGuard>> {
         return Ok(Some(LaunchGuard { _running: None }));
     }
     let launcher = executable().map_err(|error| error.to_string())?;
-    // Only the running UI may invoke the updater with the desktop as its parent.
     if args
         .get(1)
         .is_some_and(|argument| argument == "--orka-install-update")
@@ -151,6 +147,7 @@ pub fn initialize(args: &mut Vec<String>) -> Result<Option<LaunchGuard>> {
         [
             "--orka-agent",
             "--orka-plugin",
+            "--orka-open-session",
             "--orka-sync",
             "--orka-doctor",
             "--orka-hook",
@@ -183,7 +180,6 @@ pub fn initialize(args: &mut Vec<String>) -> Result<Option<LaunchGuard>> {
         Some(2) => return Ok(None),
         _ => return Err("Couldn’t check whether Orka can start.".into()),
     }
-    // The native executable retains its identity and runtime lock; no GUI exec handoff.
     drop(maintenance);
     args.retain(|argument| argument != "--orka-try-launch");
     if !headless {

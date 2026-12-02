@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { catalogEntry } from "./connector-catalog.mjs";
 
 const [tag, source] = process.argv.slice(2);
 assert.match(
@@ -62,7 +63,6 @@ try {
     );
     assert.match(manifest.sourceTreeSha256, /^[a-f0-9]{64}$/);
   }
-  // Keep the desktop dependency graph limited to the client contract; server source is imported separately.
   manifest.packages = manifest.packages.filter(
     (pkg) => pkg.name === "@portable/protocol",
   );
@@ -97,7 +97,6 @@ try {
     JSON.stringify(manifest, null, 2) + "\n",
   );
   writeFileSync("package.json", JSON.stringify(config, null, 2) + "\n");
-  // Explicit file arguments also refresh npm's integrity when validating a local pre-release build.
   execFileSync(
     "npm",
     [
@@ -116,19 +115,7 @@ try {
   assert.equal(local.length, 1, "Keep the desktop account tool in the catalog");
   writeFileSync(
     catalogPath,
-    JSON.stringify(
-      [
-        ...local,
-        ...orkaTools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          scope: tool.scope,
-          inputSchema: tool.schema.toJSONSchema(),
-        })),
-      ],
-      null,
-      2,
-    ) + "\n",
+    JSON.stringify([...local, ...orkaTools.map(catalogEntry)], null, 2) + "\n",
   );
   console.log(
     `Pinned protocol ${tag} from ${manifest.commit}${manifest.candidate ? ` with candidate source tree ${manifest.sourceTreeSha256}` : ""}; run the desktop compatibility checks before committing.`,
